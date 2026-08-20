@@ -1,0 +1,108 @@
+name: Tests and agent correctness
+
+# Runs on every PR that touches the agent, its prompts, its tool definitions,
+# or the evaluation code itself. Scoping it this way keeps the judge spend
+# proportional to actual risk instead of paying it on every README typo.
+on:
+  pull_request:
+    paths:
+      - "ollama_tool_agent/**"
+      - "pos_agent/**"
+      - "stock_agent/**"
+      - "a2a_agents/**"
+      - "live_observability/**"
+      - "agents/**"
+      - "tests/**"
+      - "prompts/**"
+      - "eval/**"
+      - "graph_rag_demo.py"
+      - "conftest.py"
+      - "requirements.txt"
+      - "pytest.ini"
+      - ".github/workflows/agent-eval.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: agent-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run complete test suite
+        env:
+          LANGSMITH_TRACING: "false"
+          AGENT_LIVE_EVENTS: "0"
+        run: python -m pytest -q
+
+  step1-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      # Opik: optional. With these unset the suite runs on the deterministic
+      # offline path and still gates on the four non-judge metrics.
+      OPIK_API_KEY: ${{ secrets.OPIK_API_KEY }}
+      OPIK_WORKSPACE: ${{ secrets.OPIK_WORKSPACE }}
+      # Judge model: optional. Present -> the 3.4/3.5 judges are real and the
+      # judge thresholds gate. Absent -> those two assertions skip loudly
+      # rather than passing on a placeholder score.
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ENVIRONMENT: ci
+      MODEL_VERSION: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Fast, free, and catches a broken metric before it can produce a
+      # misleadingly green gate.
+      - name: Unit-test the metrics and instrumentation
+        run: python -m pytest eval/tests -q
+
+      # Same code path a developer runs locally - no CI-only variant.
+      - name: Step 1 correctness gate
+        run: python -m pytest eval/ci -q
+
+      - name: Publish report to the job summary
+        if: always()
+        run: |
+          if [ -f artifacts/step1_report.md ]; then
+            cat artifacts/step1_report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report produced - the run failed before evaluation." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload evaluation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: step1-evaluation
+          path: artifacts/
+          retention-days: 30

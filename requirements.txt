@@ -1,0 +1,23 @@
+# Runtime, service, tracing, and evaluation dependencies.
+
+# --- Opik: tracing, datasets, built-in metrics, experiment UI ---------------
+opik>=1.7,<2.0
+
+# ClickHouse trace reads use the native HTTP API and need no extra package.
+
+# --- Judge model provider (litellm-backed, so any provider works) ----------
+# Only needed for the real Hallucination (3.4) and GEval (3.5) judges.
+openai>=1.40
+
+# --- Test runner -----------------------------------------------------------
+pytest>=8.0
+
+# --- LangSmith: optional tracing for the Ollama calculator/weather agent ----
+langsmith[pytest]>=0.1.95,<1.0
+
+# --- Agent2Agent protocol v1 services ---------------------------------------
+a2a-sdk[http-server]>=1.0,<2.0
+httpx>=0.27,<1.0
+pydantic>=2.7,<3.0
+uvicorn>=0.30,<1.0
+fastapi>=0.115,<1.0
